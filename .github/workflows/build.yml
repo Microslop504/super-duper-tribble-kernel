@@ -37,7 +37,8 @@ jobs:
 
       - name: Move Private Kernel Source to Root
         run: |
-          rsync -a --exclude='.git' --exclude='.github' kernel-source/ ./
+          rm -rf .git
+          rsync -a --exclude='.github' kernel-source/ ./
           rm -rf kernel-source
 
       - name: Resolve build variant
