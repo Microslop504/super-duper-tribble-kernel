@@ -1,0 +1,185 @@
+name: Build and Release Kernel Image
+
+env:
+  VARIANT: ksun
+
+on:
+  push:
+    tags:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout Public Workflow Repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Checkout Private Kernel Source
+        uses: actions/checkout@v7
+        with:
+          repository: Microslop504/android_kernel_scamsung_A67
+          token: ${{ secrets.KERNEL_PAT }}
+          path: kernel-source
+          fetch-depth: 0
+
+      - name: Move Private Kernel Source to Root
+        run: |
+          shopt -s dotglob
+          mv kernel-source/* .
+          rm -rf kernel-source
+
+      - name: Resolve build variant
+        run: |
+          SHORT_SHA=${GITHUB_SHA::7}
+          case "$VARIANT" in
+            stock)
+              echo "BUILD_FLAG=" >> "$GITHUB_ENV"
+              echo "REPACK_FLAG=" >> "$GITHUB_ENV"
+              echo "ARTIFACT_NAME=stock-optimized-build-zips" >> "$GITHUB_ENV"
+              echo "RELEASE_TITLE=Stock optimized ($SHORT_SHA)" >> "$GITHUB_ENV"
+              echo "LEGACY_LABEL=Stock optimized" >> "$GITHUB_ENV"
+              ;;
+            ksu)
+              echo "BUILD_FLAG=--ksu" >> "$GITHUB_ENV"
+              echo "REPACK_FLAG=--ksu" >> "$GITHUB_ENV"
+              echo "ARTIFACT_NAME=kernelsu-build-zips" >> "$GITHUB_ENV"
+              echo "RELEASE_TITLE=KernelSU" >> "$GITHUB_ENV"
+              echo "LEGACY_LABEL=KernelSU" >> "$GITHUB_ENV"
+              ;;
+            bakasu)
+              echo "BUILD_FLAG=--bakasu" >> "$GITHUB_ENV"
+              echo "REPACK_FLAG=--bakasu" >> "$GITHUB_ENV"
+              echo "ARTIFACT_NAME=bakasu-build-zips" >> "$GITHUB_ENV"
+              echo "RELEASE_TITLE=BakaSU" >> "$GITHUB_ENV"
+              echo "LEGACY_LABEL=BakaSU" >> "$GITHUB_ENV"
+              ;;
+            ksun)
+              echo "BUILD_FLAG=--ksun" >> "$GITHUB_ENV"
+              echo "REPACK_FLAG=--ksun" >> "$GITHUB_ENV"
+              echo "ARTIFACT_NAME=kernelsunext-build-zips" >> "$GITHUB_ENV"
+              echo "RELEASE_TITLE=KernelSU Next" >> "$GITHUB_ENV"
+              echo "LEGACY_LABEL=KernelSUNext" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "::error::Unknown VARIANT '$VARIANT' - must be stock, ksu, or ksun"
+              exit 1
+              ;;
+          esac
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache ca-certificates clang curl flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git libelf-dev libssl-dev lld llvm make python3 rsync unzip wget zip zstd
+          pip3 install telethon
+
+      - name: Make build script executable
+        run: |
+          chmod +x ./build.sh
+          chmod +x ./scripts/repack
+
+      - name: Restore all exec bits (Windows flattened them)
+        run: |
+          find kernel-5.10 -type f -exec chmod +x {} \; 2>/dev/null || true
+          find kernel -type f -exec chmod +x {} \; 2>/dev/null || true
+          find prebuilts -type f -exec chmod +x {} \; 2>/dev/null || true
+          chmod +x ./build.sh ./scripts/repack 2>/dev/null || true
+          echo "done"
+
+      - name: Nuke -Werror from Makefile
+        run: |
+          sed -i 's/-Werror=strict-prototypes/-Wno-strict-prototypes/g' kernel-5.10/Makefile
+          sed -i 's/-Werror=implicit-function-declaration/-Wno-implicit-function-declaration/g' kernel-5.10/Makefile
+          sed -i 's/-Werror=implicit-int/-Wno-implicit-int/g' kernel-5.10/Makefile
+          sed -i 's/-Werror=return-type/-Wno-return-type/g' kernel-5.10/Makefile
+          sed -i 's/-Werror=unknown-warning-option/-Wno-unknown-warning-option/g' kernel-5.10/Makefile
+          sed -i 's/-Werror=date-time/-Wno-date-time/g' kernel-5.10/Makefile
+          sed -i 's/-Werror=incompatible-pointer-types/-Wno-incompatible-pointer-types/g' kernel-5.10/Makefile
+          sed -i 's/-Werror=designated-init/-Wno-designated-init/g' kernel-5.10/Makefile
+          sed -i 's/^KBUILD_CFLAGS-\$(CONFIG_WERROR) += -Werror/# KBUILD_CFLAGS-\$(CONFIG_WERROR) += -Werror/' kernel-5.10/Makefile
+          sed -i 's/-std=gnu89 -Werror$/-std=gnu89 -Wno-error/' kernel-5.10/Makefile
+          echo "=== Makefile Werror check ==="
+          grep -n "Werror" kernel-5.10/Makefile | head
+
+      - name: Comment missing netfilter Makefile lines
+        run: |
+          cd kernel-5.10/net/netfilter
+          grep -n "xt_" Makefile | grep -v "^#" | grep -v ":.*#"
+          sed -i 's|^obj-$(CONFIG_NETFILTER_XT_MATCH_DSCP) += xt_dscp.o|# &|' Makefile
+          sed -i 's|^obj-$(CONFIG_NETFILTER_XT_TARGET_HL) += xt_HL.o|# &|' Makefile
+          sed -i 's|^obj-$(CONFIG_NETFILTER_XT_MATCH_HL) += xt_hl.o|# &|' Makefile
+          echo "done"
+          grep -n "xt_dscp\|xt_HL\|xt_hl" Makefile
+
+      - name: Build kernel
+        env:
+          OUT_DIR: ${{ github.workspace }}/out
+          DIST_DIR: ${{ github.workspace }}/out
+          ARCH: arm64
+          PLATFORM_VERSION: "12"
+          LTO: thin
+          CROSS_COMPILE: aarch64-linux-gnu-
+          CROSS_COMPILE_COMPAT: arm-linux-gnueabi-
+          LD: ld.lld
+          HOSTLD: ld.lld
+          AR: llvm-ar
+          NM: llvm-nm
+        run: |
+          rm -rf out
+          rm -rf ../out
+          rm -rf kernel-5.10/out
+          JOBS=$(nproc)
+          echo "Using $JOBS parallel jobs for $RELEASE_TITLE"
+          MAKEFLAGS="-j$JOBS" ./build.sh $BUILD_FLAG "-j $JOBS"
+
+      - name: Build Image
+        env:
+          OUT_DIR: ${{ github.workspace }}/out
+        run: |
+          ./scripts/repack $REPACK_FLAG
+
+      - name: Compute release title
+        run: |
+          SHORT_SHA=${GITHUB_SHA::7}
+          if [ "$VARIANT" = "stock" ]; then
+            echo "RELEASE_NAME=$RELEASE_TITLE A155FXXS7CYG1 A155FXXS7CYG4" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_NAME=$LEGACY_LABEL $REL_KERNEL SUSFS $REL_SUSFS A155FXXS7CYG1 A155FXXS7CYG4" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload build output as Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: |
+            release/*.tar
+            repackfiles/boot-repacked-signed.img
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Get commit annotation/message
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        id: commit_message
+        run: |
+          TAG_NAME=${GITHUB_REF#refs/tags/}
+          COMMIT_MESSAGE=$(git for-each-ref --format='%(contents)' refs/tags/"$TAG_NAME" 2>/dev/null || true)
+          if [ -z "$COMMIT_MESSAGE" ]; then
+            COMMIT_MESSAGE=$(git log -1 --pretty=%B)
+          fi
+          COMMIT_MESSAGE="${COMMIT_MESSAGE//'%'/'%25'}"
+          COMMIT_MESSAGE="${COMMIT_MESSAGE//$'\n'/'%0A'}"
+          COMMIT_MESSAGE="${COMMIT_MESSAGE//$'\r'/'%0D'}"
+          echo "message=$COMMIT_MESSAGE" >> "$GITHUB_OUTPUT"
