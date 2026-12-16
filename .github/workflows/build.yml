@@ -85,6 +85,14 @@ jobs:
           sudo apt-get install -y bc bison build-essential ccache ca-certificates clang curl flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git libelf-dev libssl-dev lld llvm make python3 rsync unzip wget zip zstd
           pip3 install telethon
 
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ env.VARIANT }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ env.VARIANT }}-
+
       - name: Make build script executable
         run: |
           chmod +x ./build.sh
@@ -136,6 +144,10 @@ jobs:
           HOSTLD: ld.lld
           AR: llvm-ar
           NM: llvm-nm
+          USE_CCACHE: 1
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_COMPRESS: 1
+          CCACHE_MAXSIZE: 2G
         run: |
           rm -rf out
           rm -rf ../out
