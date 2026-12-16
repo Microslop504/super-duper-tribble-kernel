@@ -176,7 +176,6 @@ jobs:
         with:
           name: ${{ env.ARTIFACT_NAME }}
           path: |
-            release/*.tar
             repackfiles/boot-repacked-signed.img
           archive: false
           if-no-files-found: error
