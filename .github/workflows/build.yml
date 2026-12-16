@@ -37,8 +37,7 @@ jobs:
 
       - name: Move Private Kernel Source to Root
         run: |
-          shopt -s dotglob
-          mv kernel-source/* .
+          rsync -a --exclude='.git' --exclude='.github' kernel-source/ ./
           rm -rf kernel-source
 
       - name: Resolve build variant
