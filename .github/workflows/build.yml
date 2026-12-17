@@ -131,6 +131,14 @@ jobs:
           echo "done"
           grep -n "xt_dscp\|xt_HL\|xt_hl" Makefile
 
+      - name: Diagnose ccache
+        run: |
+          echo "CROSS_COMPILE=$CROSS_COMPILE"
+          echo "CC=$CC"
+          which ccache
+          ccache -s
+          grep -n "CROSS_COMPILE\|CC=" build.sh | head -20
+
       - name: Build kernel
         env:
           OUT_DIR: ${{ github.workspace }}/out
