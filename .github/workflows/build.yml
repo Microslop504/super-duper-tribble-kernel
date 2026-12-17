@@ -131,13 +131,11 @@ jobs:
           echo "done"
           grep -n "xt_dscp\|xt_HL\|xt_hl" Makefile
 
-      - name: Diagnose ccache
+      - name: Prepare ccache directory
         run: |
-          echo "CROSS_COMPILE=$CROSS_COMPILE"
-          echo "CC=$CC"
-          which ccache
+          mkdir -p .ccache
+          ccache -M 2G
           ccache -s
-          grep -n "CROSS_COMPILE\|CC=" build.sh | head -20
 
       - name: Build kernel
         env:
@@ -152,10 +150,12 @@ jobs:
           HOSTLD: ld.lld
           AR: llvm-ar
           NM: llvm-nm
-          USE_CCACHE: 1
+          CC: "ccache clang"
+          HOSTCC: "ccache clang"
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_COMPRESS: 1
           CCACHE_MAXSIZE: 2G
+          USE_CCACHE: 1
         run: |
           rm -rf out
           rm -rf ../out
@@ -164,6 +164,10 @@ jobs:
           echo "Using $JOBS parallel jobs for $RELEASE_TITLE"
           MAKEFLAGS="-j$JOBS" ./build.sh $BUILD_FLAG "-j $JOBS"
 
+      - name: Show ccache stats
+        if: always()
+        run: ccache -s
+    
       - name: Build Image
         env:
           OUT_DIR: ${{ github.workspace }}/out
