@@ -171,12 +171,9 @@ jobs:
           HOSTLD: ld.lld
           AR: llvm-ar
           NM: llvm-nm
-          CC: "ccache clang"
-          HOSTCC: "ccache clang"
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_COMPRESS: 1
           CCACHE_MAXSIZE: 2G
-          USE_CCACHE: 1
         run: |
           rm -rf out
           rm -rf ../out
