@@ -85,14 +85,6 @@ jobs:
           sudo apt-get install -y bc bison build-essential ccache ca-certificates clang curl flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git libelf-dev libssl-dev lld llvm make python3 rsync unzip wget zip zstd
           pip3 install telethon
 
-      - name: Restore ccache
-        uses: actions/cache@v4
-        with:
-          path: .ccache
-          key: ccache-${{ runner.os }}-${{ env.VARIANT }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-${{ runner.os }}-${{ env.VARIANT }}-
-
       - name: Make build script executable
         run: |
           chmod +x ./build.sh
@@ -131,33 +123,6 @@ jobs:
           echo "done"
           grep -n "xt_dscp\|xt_HL\|xt_hl" Makefile
 
-      - name: Prepare ccache directory
-        run: |
-          mkdir -p .ccache
-          ccache -M 2G
-          ccache -s
-
-      - name: Wrap prebuilt clang with ccache
-        run: |
-          # Find the prebuilt clang binary used by Kleaf
-          CLANG_BIN=$(find kernel/prebuilts* -path '*/bin/clang' -type f 2>/dev/null | head -n 1)
-          if [ -z "$CLANG_BIN" ]; then
-            CLANG_BIN=$(find . -path '*/clang/host/linux-x86/*/bin/clang' -type f 2>/dev/null | head -n 1)
-          fi
-          echo "Found clang: $CLANG_BIN"
-          if [ -n "$CLANG_BIN" ]; then
-            mv "$CLANG_BIN" "${CLANG_BIN}.real"
-            cat > "$CLANG_BIN" <<EOF
-          #!/bin/sh
-          exec /usr/bin/ccache "${CLANG_BIN}.real" "\$@"
-          EOF
-            chmod +x "$CLANG_BIN"
-            echo "Wrapped clang with ccache successfully."
-          else
-            echo "ERROR: clang binary not found!"
-            exit 1
-          fi
-
       - name: Build kernel
         env:
           OUT_DIR: ${{ github.workspace }}/out
@@ -171,9 +136,6 @@ jobs:
           HOSTLD: ld.lld
           AR: llvm-ar
           NM: llvm-nm
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_COMPRESS: 1
-          CCACHE_MAXSIZE: 2G
         run: |
           rm -rf out
           rm -rf ../out
@@ -181,10 +143,6 @@ jobs:
           JOBS=$(nproc)
           echo "Using $JOBS parallel jobs for $RELEASE_TITLE"
           MAKEFLAGS="-j$JOBS" ./build.sh $BUILD_FLAG "-j $JOBS"
-
-      - name: Show ccache stats
-        if: always()
-        run: ccache -s
     
       - name: Build Image
         env:
