@@ -137,6 +137,27 @@ jobs:
           ccache -M 2G
           ccache -s
 
+      - name: Wrap prebuilt clang with ccache
+        run: |
+          # Find the prebuilt clang binary used by Kleaf
+          CLANG_BIN=$(find kernel/prebuilts* -path '*/bin/clang' -type f 2>/dev/null | head -n 1)
+          if [ -z "$CLANG_BIN" ]; then
+            CLANG_BIN=$(find . -path '*/clang/host/linux-x86/*/bin/clang' -type f 2>/dev/null | head -n 1)
+          fi
+          echo "Found clang: $CLANG_BIN"
+          if [ -n "$CLANG_BIN" ]; then
+            mv "$CLANG_BIN" "${CLANG_BIN}.real"
+            cat > "$CLANG_BIN" <<EOF
+          #!/bin/sh
+          exec /usr/bin/ccache "${CLANG_BIN}.real" "\$@"
+          EOF
+            chmod +x "$CLANG_BIN"
+            echo "Wrapped clang with ccache successfully."
+          else
+            echo "ERROR: clang binary not found!"
+            exit 1
+          fi
+
       - name: Build kernel
         env:
           OUT_DIR: ${{ github.workspace }}/out
