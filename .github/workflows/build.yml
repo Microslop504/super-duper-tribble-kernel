@@ -90,11 +90,15 @@ jobs:
           chmod +x ./build.sh
           chmod +x ./scripts/repack
 
-      - name: Restore all exec bits (Windows flattened them)
+      - name: Restore exec bits (fast)
         run: |
-          find kernel-5.10 -type f -exec chmod +x {} \; 2>/dev/null || true
-          find kernel -type f -exec chmod +x {} \; 2>/dev/null || true
-          find prebuilts -type f -exec chmod +x {} \; 2>/dev/null || true
+          # Scripts with extensions
+          find kernel-5.10 kernel -type f \( -name '*.sh' -o -name '*.py' -o -name '*.pl' -o -name '*.awk' \) -exec chmod +x {} +
+          # Known extensionless build scripts
+          find kernel-5.10/scripts -type f -exec chmod +x {} + 2>/dev/null || true
+          # Prebuilts (binaries/tools)
+          find prebuilts -type f -exec chmod +x {} +
+          # Top-level scripts
           chmod +x ./build.sh ./scripts/repack 2>/dev/null || true
           echo "done"
 
