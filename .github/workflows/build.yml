@@ -127,6 +127,14 @@ jobs:
           echo "done"
           grep -n "xt_dscp\|xt_HL\|xt_hl" Makefile
 
+      - name: Fetch Clang 12 r416183b
+        run: |
+          CLANG_DIR="kernel/prebuilts-master/clang/host/linux-x86/clang-r416183b"
+          mkdir -p "$CLANG_DIR"
+          curl -LSs "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android12-release/clang-r416183b.tar.gz" | tar -xz -C "$CLANG_DIR"
+          ls -l "$CLANG_DIR/bin/ld.lld"
+          "$CLANG_DIR/bin/clang" --version
+
       - name: Build kernel
         env:
           OUT_DIR: ${{ github.workspace }}/out
